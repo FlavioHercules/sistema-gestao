@@ -40,12 +40,29 @@ type Disciplina = {
 type Turma = {
   id: string;
   nome: string;
-  curso: string;
-  ano: string;
+  curso?: string | null;
+  ano?: string | null;
+  turno?: string;
+  curso_tecnico_id?: string | null;
 };
 
+type DisciplinaComMatriz = Disciplina & {
+  curso_tecnico_id?: string | null;
+  modulo_tecnico_id?: string | null;
+  aulas_semanais?: number | null;
+};
+
+function normalizeCourseName(value?: string | null): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\d+\s*/, "");
+}
+
 export function CoordenacaoDisciplinasPage() {
-  const [disciplinas, setDisciplinas] = useState<Disciplina[]>([]);
+  const [disciplinas, setDisciplinas] = useState<DisciplinaComMatriz[]>([]);
   const [turmas, setTurmas] = useState<Turma[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -64,7 +81,7 @@ export function CoordenacaoDisciplinasPage() {
 
   // Form Atribuição
   const [selectedDisciplina, setSelectedDisciplina] =
-    useState<Disciplina | null>(null);
+    useState<DisciplinaComMatriz | null>(null);
 
   const [selectedTurmaId, setSelectedTurmaId] =
     useState("");
@@ -122,7 +139,9 @@ export function CoordenacaoDisciplinasPage() {
   const cursosCadastrados = useMemo(() => {
     const lista = turmas
       .map((turma) => turma.curso)
-      .filter(Boolean);
+      .filter(
+        (curso): curso is string => Boolean(curso)
+      );
 
     return Array.from(new Set(lista));
   }, [turmas]);
@@ -132,24 +151,31 @@ export function CoordenacaoDisciplinasPage() {
    * da disciplina selecionada.
    */
   const turmasFiltradasPorCurso = useMemo(() => {
-    if (
-      !selectedDisciplina ||
-      !selectedDisciplina.curso
-    ) {
+    if (!selectedDisciplina) {
       return turmas;
     }
 
-    const cursoDisciplina =
+    const cursoDisciplina = normalizeCourseName(
       selectedDisciplina.curso
-        .trim()
-        .toLowerCase();
-
-    return turmas.filter(
-      (turma) =>
-        turma.curso &&
-        turma.curso.trim().toLowerCase() ===
-          cursoDisciplina
     );
+
+    return turmas.filter((turma) => {
+      if (turma.turno === "noturno") {
+        return (
+          selectedDisciplina.curso_tecnico_id === turma.curso_tecnico_id
+          && !!selectedDisciplina.modulo_tecnico_id
+          && Number(selectedDisciplina.carga_horaria) > 0
+          && Number(selectedDisciplina.aulas_semanais) > 0
+        );
+      }
+
+      if (!cursoDisciplina) return true;
+
+      return (
+        normalizeCourseName(turma.curso) ===
+        cursoDisciplina
+      );
+    });
   }, [turmas, selectedDisciplina]);
 
   /*
@@ -234,7 +260,7 @@ export function CoordenacaoDisciplinasPage() {
       const { data: existente, error: checkError } =
         await supabase
           .from("turma_disciplinas")
-          .select("id")
+          .select("turma_id,disciplina_id")
           .eq(
             "disciplina_id",
             selectedDisciplina.id
@@ -318,7 +344,7 @@ export function CoordenacaoDisciplinasPage() {
    * Abre modal de atribuição
    */
   function openAtribuirModal(
-    disciplina: Disciplina
+    disciplina: DisciplinaComMatriz
   ) {
     setSelectedDisciplina(disciplina);
     setSelectedTurmaId("");

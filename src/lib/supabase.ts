@@ -126,6 +126,12 @@ export interface Turma {
 
   ano?: string | null;
 
+  turno?: "matutino" | "vespertino" | "noturno";
+
+  nivel_ensino?: "medio" | "medio_integrado" | "tecnico";
+
+  curso_tecnico_id?: string | null;
+
   created_at?: string;
   updated_at?: string;
 }

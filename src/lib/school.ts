@@ -600,7 +600,7 @@ export async function getAtividadesByTurma(
     .select(`
       *,
       disciplina:disciplinas(id, nome),
-      turma:turma(id, nome)
+      turma:turmas(id, nome)
     `)
     .eq("turma_id", turmaId)
     .order("prazo", { ascending: true });
@@ -712,7 +712,7 @@ export async function getAtividadesByAluno(
     .select(`
       *,
       disciplina:disciplinas(id, nome),
-      turma:turma(id, nome)
+      turma:turmas(id, nome)
     `)
     .order("prazo", { ascending: true });
 
@@ -838,6 +838,31 @@ export async function saveProfessorNote(
     observacao,
   } = payload;
 
+  const notas = [nota1, nota2, nota3];
+  if (
+    notas.some(
+      (nota) =>
+        nota != null &&
+        (!Number.isFinite(nota) ||
+          nota < 0 ||
+          nota > 10)
+    )
+  ) {
+    throw new Error(
+      "As notas devem estar entre 0 e 10."
+    );
+  }
+
+  if (
+    faltas != null &&
+    (!Number.isFinite(faltas) ||
+      faltas < 0)
+  ) {
+    throw new Error(
+      "A quantidade de faltas não pode ser negativa."
+    );
+  }
+
   // Atualiza observação do aluno
   const { error: alunoError } = await supabase
     .from("alunos")
@@ -921,22 +946,24 @@ export async function getDisciplinaDoProfessor(
 export function calculateMedia(
   values: Array<number | null | undefined>
 ): number | null {
-  const filled = values.filter(
-    (value): value is number =>
-      value != null &&
-      value !== undefined
-  );
-
-  if (filled.length === 0) {
+  if (
+    values.length !== 3 ||
+    values.some(
+      (value) =>
+        value == null ||
+        !Number.isFinite(value)
+    )
+  ) {
     return null;
   }
 
-  return (
-    filled.reduce(
-      (sum, value) => sum + value,
-      0
-    ) / filled.length
-  );
+  const [nota1, nota2, nota3] = values as [
+    number,
+    number,
+    number,
+  ];
+
+  return (nota1 + nota2 + nota3) / 3;
 }
 
 export function checkReprovadoPorFaltas(

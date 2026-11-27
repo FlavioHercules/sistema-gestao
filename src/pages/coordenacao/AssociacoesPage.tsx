@@ -34,17 +34,24 @@ interface AssociacaoItem {
   turmas?: {
     nome: string;
     curso?: string;
+    turno?: string;
   };
   disciplinas?: {
     nome: string;
   };
 }
 
+type DisciplinaComMatriz = Disciplina & {
+  curso_tecnico_id?: string | null;
+  modulo_tecnico_id?: string | null;
+  aulas_semanais?: number | null;
+};
+
 export function CoordenacaoAssociacoesPage() {
   const [associacoes, setAssociacoes] = useState<AssociacaoItem[]>([]);
   const [professores, setProfessores] = useState<Professor[]>([]);
   const [turmas, setTurmas] = useState<Turma[]>([]);
-  const [disciplinas, setDisciplinas] = useState<Disciplina[]>([]);
+  const [disciplinas, setDisciplinas] = useState<DisciplinaComMatriz[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -67,34 +74,18 @@ export function CoordenacaoAssociacoesPage() {
     setError("");
 
     try {
-      const { data: assocData, error: assocErr } = await supabase
-        .from("professor_turma_disciplina")
-        .select(`
-          id,
-          professor_id,
-          turma_id,
-          disciplina_id,
-          professores (
-            nome
-          ),
-          turmas (
-            nome,
-            curso
-          ),
-          disciplinas (
-            nome
-          )
-        `);
-
-      if (assocErr) {
-        throw assocErr;
-      }
-
       const [
+        { data: assocData, error: assocErr },
         { data: profs, error: profsError },
         { data: turm, error: turmasError },
         { data: disc, error: disciplinasError },
       ] = await Promise.all([
+        supabase
+          .from("professor_turma_disciplina")
+          .select(
+            "id,professor_id,turma_id,disciplina_id"
+          ),
+
         supabase
           .from("professores")
           .select("*")
@@ -129,7 +120,55 @@ export function CoordenacaoAssociacoesPage() {
 
       setProfessores(profs ?? []);
       setTurmas(turm ?? []);
-      setDisciplinas(disc ?? []);
+      setDisciplinas((disc ?? []) as DisciplinaComMatriz[]);
+
+      if (assocErr) {
+        console.error(
+          "Erro ao carregar vínculos de disciplinas:",
+          assocErr
+        );
+        setAssociacoes([]);
+        setError(
+          "Professores, turmas e disciplinas foram carregados, mas não foi possível carregar os vínculos existentes."
+        );
+        return;
+      }
+
+      const professoresPorId = new Map(
+        (profs ?? []).map((professor) => [
+          professor.id,
+          { nome: professor.nome },
+        ])
+      );
+      const turmasPorId = new Map(
+        (turm ?? []).map((turma) => [
+          turma.id,
+          {
+            nome: turma.nome,
+            curso: turma.curso,
+            turno: turma.turno,
+          },
+        ])
+      );
+      const disciplinasPorId = new Map(
+        (disc ?? []).map((disciplina) => [
+          disciplina.id,
+          { nome: disciplina.nome },
+        ])
+      );
+
+      setAssociacoes(
+        (assocData ?? []).map((associacao) => ({
+          ...associacao,
+          professores: professoresPorId.get(
+            associacao.professor_id
+          ),
+          turmas: turmasPorId.get(associacao.turma_id),
+          disciplinas: disciplinasPorId.get(
+            associacao.disciplina_id
+          ),
+        }))
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -159,6 +198,16 @@ export function CoordenacaoAssociacoesPage() {
     const turmaObjeto = turmas.find(
       (t) => t.id === selectedTurma
     );
+
+    if (turmaObjeto?.turno === "noturno") {
+      return disciplinas.filter(
+        (disciplina) =>
+          disciplina.curso_tecnico_id === turmaObjeto.curso_tecnico_id
+          && !!disciplina.modulo_tecnico_id
+          && Number(disciplina.carga_horaria) > 0
+          && Number(disciplina.aulas_semanais) > 0
+      );
+    }
 
     const cursoTurma = turmaObjeto?.curso
       ?.trim()
@@ -588,10 +637,9 @@ export function CoordenacaoAssociacoesPage() {
                 />
 
                 <p className="text-xs leading-relaxed text-slate-400">
-                  As disciplinas específicas são
-                  filtradas automaticamente de acordo
-                  com o curso da turma. Disciplinas
-                  gerais continuam disponíveis.
+                  {turmas.find((turma) => turma.id === selectedTurma)?.turno === "noturno"
+                    ? "Somente disciplinas cadastradas na matriz técnica deste curso estão disponíveis para o turno noturno."
+                    : "As disciplinas específicas são filtradas automaticamente de acordo com o curso da turma. Disciplinas gerais continuam disponíveis."}
                 </p>
               </div>
             </div>

@@ -581,7 +581,8 @@ export function ProfessorNotas() {
   ) => {
     if (
       value !== "" &&
-      !/^\d+$/.test(value)
+      (!/^\d+$/.test(value) ||
+        Number(value) < 0)
     ) {
       return;
     }
@@ -684,6 +685,20 @@ export function ProfessorNotas() {
     setError("");
 
     try {
+      const rascunhoIncompleto = Object.values(draft).some(
+        (d) =>
+          d.isDirty &&
+          (d.n1 === "" ||
+            d.n2 === "" ||
+            d.n3 === "")
+      );
+
+      if (rascunhoIncompleto) {
+        throw new Error(
+          "Preencha todas as três notas antes de salvar. Notas incompletas não geram média."
+        );
+      }
+
       const promises =
         Object.entries(draft).map(
           async ([alunoId, d]) => {

@@ -17,6 +17,10 @@ import {
 
 import { supabase } from "../../lib/supabase";
 import type { Turma } from "../../lib/supabase";
+import {
+  LIMITE_MAX_FALTAS,
+  calculateMedia,
+} from "../../lib/school";
 
 import { AppLayout } from "../../components/layout/AppLayout";
 import { Button } from "../../components/ui/Button";
@@ -57,6 +61,14 @@ type TurmaComTotal = Turma & {
   professor_count?: number;
   curso?: string | null;
   ano?: string | null;
+  turno?: "matutino" | "vespertino" | "noturno";
+  nivel_ensino?: "medio" | "medio_integrado" | "tecnico";
+  curso_tecnico_id?: string | null;
+};
+
+type CursoTecnico = {
+  id: string;
+  nome: string;
 };
 
 /* =========================================================
@@ -69,6 +81,7 @@ export function CoordenacaoTurmasPage() {
   ------------------------------------------------------- */
 
   const [turmas, setTurmas] = useState<TurmaComTotal[]>([]);
+  const [cursosTecnicos, setCursosTecnicos] = useState<CursoTecnico[]>([]);
   const [loading, setLoading] = useState(true);
 
   /* -------------------------------------------------------
@@ -93,6 +106,13 @@ export function CoordenacaoTurmasPage() {
   const [nomeTurma, setNomeTurma] = useState("");
   const [curso, setCurso] = useState(CURSOS[0]);
   const [anoSerie, setAnoSerie] = useState(ANOS_SERIES[0]);
+  const [turno, setTurno] = useState<
+    "matutino" | "vespertino" | "noturno"
+  >("matutino");
+  const [nivelEnsino, setNivelEnsino] = useState<
+    "medio" | "medio_integrado" | "tecnico"
+  >("medio_integrado");
+  const [cursoTecnicoId, setCursoTecnicoId] = useState("");
 
   const [anoLetivo, setAnoLetivo] = useState(
     new Date().getFullYear().toString()
@@ -113,6 +133,8 @@ export function CoordenacaoTurmasPage() {
     useState<Turma | null>(null);
 
   const [deleting, setDeleting] = useState(false);
+  const [promotingId, setPromotingId] =
+    useState<string | null>(null);
 
   /* =======================================================
      CARREGAR TURMAS
@@ -123,18 +145,34 @@ export function CoordenacaoTurmasPage() {
     setError("");
 
     try {
-      const { data, error: err } = await supabase
-        .from("turmas")
-        .select("*")
-        .order("nome", {
-          ascending: true,
-        });
+      const [turmasResult, cursosResult] = await Promise.all([
+        supabase
+          .from("turmas")
+          .select("*")
+          .order("nome", { ascending: true }),
+        supabase
+          .from("cursos_tecnicos")
+          .select("id,nome")
+          .order("nome"),
+      ]);
 
-      if (err) {
-        throw err;
+      if (turmasResult.error) throw turmasResult.error;
+
+      setTurmas(turmasResult.data ?? []);
+      if (cursosResult.error) {
+        console.error(
+          "Erro ao carregar cursos técnicos:",
+          cursosResult.error
+        );
+        setCursosTecnicos([]);
+        setError(
+          "As turmas foram carregadas, mas não foi possível carregar os cursos técnicos. Verifique se as migrações de cursos técnicos foram aplicadas."
+        );
+      } else {
+        setCursosTecnicos(
+          (cursosResult.data ?? []) as CursoTecnico[]
+        );
       }
-
-      setTurmas(data ?? []);
     } catch (err) {
       setError(
         err instanceof Error
@@ -160,6 +198,9 @@ export function CoordenacaoTurmasPage() {
     setNomeTurma("");
     setCurso(CURSOS[0]);
     setAnoSerie(ANOS_SERIES[0]);
+    setTurno("matutino");
+    setNivelEnsino("medio_integrado");
+    setCursoTecnicoId("");
 
     setAnoLetivo(
       new Date().getFullYear().toString()
@@ -185,6 +226,10 @@ export function CoordenacaoTurmasPage() {
     setAnoSerie(
       turma.ano || ANOS_SERIES[0]
     );
+
+    setTurno(turma.turno ?? "matutino");
+    setNivelEnsino(turma.nivel_ensino ?? "medio_integrado");
+    setCursoTecnicoId(turma.curso_tecnico_id ?? "");
 
     setAnoLetivo(
       turma.ano_letivo?.toString() ||
@@ -215,6 +260,15 @@ export function CoordenacaoTurmasPage() {
       return;
     }
 
+    const cursoTecnicoSelecionado = cursosTecnicos.find(
+      (item) => item.id === cursoTecnicoId
+    );
+
+    if (turno === "noturno" && !cursoTecnicoSelecionado) {
+      setError("Cadastre ou selecione um curso técnico para o turno noturno.");
+      return;
+    }
+
     const anoLetivoNumero = Number(anoLetivo);
 
     if (
@@ -235,9 +289,16 @@ export function CoordenacaoTurmasPage() {
     try {
       const payload = {
         nome: nomeLimpo,
-        curso,
-        ano: anoSerie,
+        curso:
+          turno === "noturno"
+            ? cursoTecnicoSelecionado?.nome
+            : curso,
+        ano: turno === "noturno" ? null : anoSerie,
         ano_letivo: anoLetivoNumero,
+        turno,
+        nivel_ensino: turno === "noturno" ? "tecnico" : nivelEnsino,
+        curso_tecnico_id:
+          turno === "noturno" ? cursoTecnicoSelecionado?.id : null,
       };
 
       if (editing) {
@@ -276,6 +337,185 @@ export function CoordenacaoTurmasPage() {
   /* =======================================================
      EXCLUIR TURMA
   ======================================================= */
+
+  async function handlePromoverAprovados(
+    turma: TurmaComTotal
+  ) {
+    if (
+      promotingId ||
+      !window.confirm(
+        `Promover somente os alunos aprovados da turma "${turma.nome}" para o ano seguinte?`
+      )
+    ) {
+      return;
+    }
+
+    setPromotingId(turma.id);
+    setError("");
+
+    try {
+      const { data: alunos, error: alunosError } =
+        await supabase
+          .from("alunos")
+          .select("id")
+          .eq("turma_id", turma.id);
+
+      if (alunosError) throw alunosError;
+
+      const { data: notas, error: notasError } =
+        await supabase
+          .from("notas")
+          .select(
+            "aluno_id,disciplina_id,nota_1,nota_2,nota_3,faltas"
+          )
+          .eq("turma_id", turma.id);
+
+      if (notasError) throw notasError;
+
+      const notasPorAluno = new Map<
+        string,
+        Array<{
+          disciplina_id: string | null;
+          nota_1: number | null;
+          nota_2: number | null;
+          nota_3: number | null;
+          faltas: number | null;
+        }>
+      >();
+
+      for (const nota of notas ?? []) {
+        const atual =
+          notasPorAluno.get(nota.aluno_id) ?? [];
+        atual.push(nota);
+        notasPorAluno.set(nota.aluno_id, atual);
+      }
+
+      const aprovados: string[] = [];
+
+      for (const aluno of alunos ?? []) {
+        const notasAluno =
+          notasPorAluno.get(aluno.id) ?? [];
+
+        if (notasAluno.length === 0) continue;
+
+        const mediasPorDisciplina: number[] = [];
+        let faltasTotal = 0;
+        let incompleta = false;
+
+        for (const nota of notasAluno) {
+          const media = calculateMedia([
+            nota.nota_1,
+            nota.nota_2,
+            nota.nota_3,
+          ]);
+
+          if (media === null) {
+            incompleta = true;
+            break;
+          }
+
+          mediasPorDisciplina.push(media);
+          faltasTotal += Number(nota.faltas ?? 0);
+        }
+
+        if (incompleta) continue;
+
+        const mediaGeral =
+          mediasPorDisciplina.reduce(
+            (total, media) => total + media,
+            0
+          ) / mediasPorDisciplina.length;
+
+        if (
+          mediaGeral >= 7 &&
+          faltasTotal <= LIMITE_MAX_FALTAS
+        ) {
+          aprovados.push(aluno.id);
+        }
+      }
+
+      if (aprovados.length === 0) {
+        setError(
+          "Nenhum aluno aprovado foi encontrado para esta turma."
+        );
+        return;
+      }
+
+      const anoAtual =
+        turma.ano_letivo ||
+        new Date().getFullYear();
+      const proximoAnoLetivo = anoAtual + 1;
+      let turmaDestinoId: string | null = null;
+
+      const indiceSerie = ANOS_SERIES.indexOf(
+        turma.ano || ""
+      );
+
+      if (
+        indiceSerie >= 0 &&
+        indiceSerie < ANOS_SERIES.length - 1
+      ) {
+        const proximaSerie =
+          ANOS_SERIES[indiceSerie + 1];
+
+        const { data: turmaDestino, error: destinoError } =
+          await supabase
+            .from("turmas")
+            .select("id")
+            .eq("curso", turma.curso)
+            .eq("ano", proximaSerie)
+            .eq("ano_letivo", proximoAnoLetivo)
+            .maybeSingle();
+
+        if (destinoError) throw destinoError;
+
+        if (!turmaDestino) {
+          throw new Error(
+            `Não existe a turma "${proximaSerie}" de "${turma.curso}" no ano letivo ${proximoAnoLetivo}. Cadastre-a antes de promover.`
+          );
+        }
+
+        turmaDestinoId = turmaDestino.id;
+      } else if (indiceSerie === -1) {
+        throw new Error(
+          "A série desta turma não foi reconhecida. Edite-a para 1º, 2º ou 3º Ano."
+        );
+      }
+
+      const { error: promocaoError } =
+        await supabase
+          .from("alunos")
+          .update({
+            turma_id: turmaDestinoId,
+          })
+          .in("id", aprovados);
+
+      if (promocaoError) throw promocaoError;
+
+      const { error: turmaError } =
+        await supabase
+          .from("turmas")
+          .update({
+            ano_letivo: proximoAnoLetivo,
+          })
+          .eq("id", turma.id);
+
+      if (turmaError) throw turmaError;
+
+      await loadTurmas();
+      setError(
+        `${aprovados.length} aluno(s) aprovado(s) foi(foram) promovido(s) com sucesso.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível promover os alunos."
+      );
+    } finally {
+      setPromotingId(null);
+    }
+  }
 
   async function handleDeleteTurma() {
     if (!deleteTarget || deleting) {
@@ -521,11 +761,23 @@ export function CoordenacaoTurmasPage() {
 
                 {
                   key: "ano",
-                  header: "Série / Ano",
+                  header: "Série / Módulo",
 
                   render: (turma) => (
                     <span className="text-xs text-slate-300">
-                      {turma.ano || "-"}
+                      {turma.turno === "noturno"
+                        ? "Matriz técnica"
+                        : turma.ano || "-"}
+                    </span>
+                  ),
+                },
+
+                {
+                  key: "turno",
+                  header: "Turno",
+                  render: (turma) => (
+                    <span className="text-xs capitalize text-slate-300">
+                      {turma.turno || "matutino"}
                     </span>
                   ),
                 },
@@ -578,6 +830,32 @@ export function CoordenacaoTurmasPage() {
 
                   render: (turma) => (
                     <div className="flex items-center justify-end gap-1">
+
+                      {turma.turno !== "noturno" && <button
+                        type="button"
+                        onClick={() =>
+                          void handlePromoverAprovados(
+                            turma
+                          )
+                        }
+                        disabled={
+                          promotingId === turma.id
+                        }
+                        className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        title="Promover alunos aprovados"
+                      >
+                        {promotingId === turma.id ? (
+                          <Loader2
+                            size={15}
+                            className="animate-spin"
+                          />
+                        ) : (
+                          <UserCheck
+                            size={15}
+                          />
+                        )}
+                      </button>
+                      }
 
                       <button
                         type="button"
@@ -640,7 +918,11 @@ export function CoordenacaoTurmasPage() {
             ? "Editar Turma"
             : "Cadastrar Nova Turma"
         }
-        description="Defina a turma, selecione o curso e a série correspondente."
+        description={
+          turno === "noturno"
+            ? "Cadastre uma turma exclusivamente vinculada a um curso técnico noturno."
+            : "Defina a turma, selecione o curso e a série correspondente."
+        }
         footer={
           <>
             <Button
@@ -693,6 +975,73 @@ export function CoordenacaoTurmasPage() {
             }
             placeholder="Ex.: INFO-1A, AGRO-2B"
           />
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-white" htmlFor="turma-turno">
+              Turno
+            </label>
+            <select
+              id="turma-turno"
+              value={turno}
+              onChange={(event) => {
+                const nextTurno = event.target.value as typeof turno;
+                setTurno(nextTurno);
+                if (nextTurno === "noturno") {
+                  setNivelEnsino("tecnico");
+                  setCursoTecnicoId((current) => current || cursosTecnicos[0]?.id || "");
+                } else {
+                  setNivelEnsino((current) => current === "tecnico" ? "medio_integrado" : current);
+                  setCursoTecnicoId("");
+                }
+              }}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-sky-500 focus:outline-none"
+            >
+              <option value="matutino">Matutino</option>
+              <option value="vespertino">Vespertino</option>
+              <option value="noturno">Noturno — somente curso técnico</option>
+            </select>
+          </div>
+
+          {turno === "noturno" ? (
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-white" htmlFor="curso-tecnico">
+                Curso técnico
+              </label>
+              <select
+                id="curso-tecnico"
+                required
+                value={cursoTecnicoId}
+                onChange={(event) => setCursoTecnicoId(event.target.value)}
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="">Selecione um curso técnico</option>
+                {cursosTecnicos.map((item) => (
+                  <option key={item.id} value={item.id}>{item.nome}</option>
+                ))}
+              </select>
+              {cursosTecnicos.length === 0 && (
+                <p className="text-xs text-amber-400">
+                  Cadastre primeiro o curso e sua matriz na página “Matriz técnica noturna”.
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-white" htmlFor="nivel-ensino">
+                  Modalidade de ensino
+                </label>
+                <select
+                  id="nivel-ensino"
+                  value={nivelEnsino}
+                  onChange={(event) => setNivelEnsino(event.target.value as typeof nivelEnsino)}
+                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-sky-500 focus:outline-none"
+                >
+                  <option value="medio">Ensino Médio</option>
+                  <option value="medio_integrado">Ensino Médio Integrado</option>
+                  <option value="tecnico">Curso Técnico</option>
+                </select>
+              </div>
 
           <div className="space-y-1">
             <label className="text-xs font-medium text-white">
@@ -765,6 +1114,8 @@ export function CoordenacaoTurmasPage() {
             />
 
           </div>
+            </>
+          )}
         </form>
       </Modal>
 

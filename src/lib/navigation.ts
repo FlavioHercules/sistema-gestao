@@ -133,6 +133,10 @@ export const secretariaNavItems: NavItem[] = [
   { section: "Principal", to: "/secretaria", label: "Dashboard", icon: School },
   { section: "Gestão", to: "/secretaria/alunos", label: "Alunos", icon: GraduationCap },
   { section: "Gestão", to: "/secretaria/turmas", label: "Turmas", icon: Users },
+  { section: "Gestão", to: "/coordenacao/turmas", label: "Cadastro de turmas", icon: ClipboardList },
+  { section: "Gestão", to: "/coordenacao/disciplinas", label: "Disciplinas", icon: BookOpen },
+  { section: "Gestão", to: "/coordenacao/associacoes", label: "Atribuir disciplinas", icon: Link2 },
+  { section: "Gestão", to: "/secretaria/cursos-tecnicos", label: "Matriz técnica noturna", icon: BookOpen },
   { section: "Serviços", to: "/secretaria/reservas", label: "Reservas de Espaços", icon: CalendarDays },
   { section: "Serviços", to: "/secretaria/equipamentos", label: "Reservas de Equipamentos", icon: Package },
 ];

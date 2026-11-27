@@ -9,6 +9,7 @@ import { Login } from "./pages/Login";
 import { SecretariaDashboard } from "./pages/secretaria/SecretariaDashboard";
 import { AlunosPage } from "./pages/secretaria/AlunosPage";
 import { ListaTurmas } from "./pages/secretaria/ListaTurmas";
+import { CursosTecnicosPage } from "./pages/secretaria/CursosTecnicosPage";
 
 // =========================
 // PÁGINAS DA COORDENAÇÃO
@@ -90,6 +91,15 @@ export default function App() {
             element={
               <ProtectedRoute roles={["secretaria"]}>
                 <ListaTurmas />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/secretaria/cursos-tecnicos"
+            element={
+              <ProtectedRoute roles={["secretaria"]}>
+                <CursosTecnicosPage />
               </ProtectedRoute>
             }
           />
