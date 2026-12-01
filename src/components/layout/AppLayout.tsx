@@ -39,6 +39,16 @@ export function AppLayout({
     navigate("/login");
   }
 
+  const isCoordenacao =
+    usuario?.tipo_usuario === "coordenacao" ||
+    brandSub === "Coordenação";
+  const isProfessor =
+    usuario?.tipo_usuario === "professor" ||
+    brandSub === "Professor";
+  const isAluno =
+    usuario?.tipo_usuario === "aluno" ||
+    brandSub === "Aluno";
+
   const navGroups = navItems.reduce(
     (groups, item) => {
       const section = item.section ?? "";
@@ -65,7 +75,14 @@ export function AppLayout({
       {navGroups.map((group) => (
         <div key={group.section || "main"}>
           {group.section && (
-            <p className="mb-2 text-xs uppercase tracking-[0.18em] text-slate-500">
+            <p
+              className={[
+                "mb-2 text-xs uppercase tracking-[0.18em]",
+                isCoordenacao ? "text-sky-200/90" : "text-slate-500",
+                isProfessor ? "font-semibold text-sky-100/95" : "",
+                isAluno ? "font-semibold text-sky-100/95" : "",
+              ].join(" ")}
+            >
               {group.section}
             </p>
           )}
@@ -90,8 +107,20 @@ export function AppLayout({
                       "flex items-center gap-3 rounded-lg px-3 py-2.5",
                       "text-sm font-medium transition-all",
                       isActive
-                        ? "bg-white/15 text-white ring-1 ring-white/25"
-                        : "text-slate-400 hover:bg-slate-800/60 hover:text-white",
+                        ? isCoordenacao
+                          ? "bg-white/20 text-white ring-1 ring-white/35"
+                          : isProfessor
+                            ? "bg-sky-400/20 text-white ring-1 ring-sky-300/40"
+                          : isAluno
+                            ? "bg-sky-400/20 text-white ring-1 ring-sky-300/40"
+                          : "bg-white/15 text-white ring-1 ring-white/25"
+                        : isCoordenacao
+                          ? "text-[#DCEAFE] hover:bg-[#1A63B4] hover:text-white"
+                          : isProfessor
+                            ? "text-sky-100 hover:bg-sky-400/15 hover:text-white"
+                          : isAluno
+                            ? "text-sky-100 hover:bg-sky-400/15 hover:text-white"
+                          : "text-slate-400 hover:bg-slate-800/60 hover:text-white",
                     ].join(" ")
                   }
                 >

@@ -1,3 +1,4 @@
+
 import { useEffect, useState, useMemo } from "react";
 import {
   Plus,
@@ -117,11 +118,9 @@ export function CoordenacaoDisciplinasPage() {
 
       setDisciplinas(discRes.data || []);
       setTurmas(turmasRes.data || []);
-    } catch (err) {
+    } catch (err: any) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Erro ao carregar os dados."
+        err?.message || "Erro ao carregar os dados."
       );
     } finally {
       setLoading(false);
@@ -132,10 +131,6 @@ export function CoordenacaoDisciplinasPage() {
     loadData();
   }, []);
 
-  /*
-   * Cursos únicos cadastrados nas turmas.
-   * Usados no datalist do formulário.
-   */
   const cursosCadastrados = useMemo(() => {
     const lista = turmas
       .map((turma) => turma.curso)
@@ -146,10 +141,6 @@ export function CoordenacaoDisciplinasPage() {
     return Array.from(new Set(lista));
   }, [turmas]);
 
-  /*
-   * Filtra as turmas de acordo com o curso
-   * da disciplina selecionada.
-   */
   const turmasFiltradasPorCurso = useMemo(() => {
     if (!selectedDisciplina) {
       return turmas;
@@ -178,9 +169,6 @@ export function CoordenacaoDisciplinasPage() {
     });
   }, [turmas, selectedDisciplina]);
 
-  /*
-   * Criação de disciplina
-   */
   async function handleSaveDisciplina(
     e: React.FormEvent
   ) {
@@ -189,9 +177,7 @@ export function CoordenacaoDisciplinasPage() {
     if (saving) return;
 
     if (!nome.trim()) {
-      setError(
-        "Informe o nome da disciplina."
-      );
+      setError("Informe o nome da disciplina.");
       return;
     }
 
@@ -217,17 +203,14 @@ export function CoordenacaoDisciplinasPage() {
       }
 
       setModalDisciplinaOpen(false);
-
       setNome("");
       setCargaHoraria("");
       setCurso("");
 
       await loadData();
-    } catch (err) {
+    } catch (err: any) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Erro ao cadastrar disciplina."
+        err?.message || "Erro ao cadastrar disciplina."
       );
     } finally {
       setSaving(false);
@@ -236,6 +219,8 @@ export function CoordenacaoDisciplinasPage() {
 
   /*
    * Vinculação da disciplina com a turma
+   * Com diagnóstico de autenticação e captura detalhada
+   * de erros do Supabase.
    */
   async function handleAtribuirTurma(
     e: React.FormEvent
@@ -254,21 +239,48 @@ export function CoordenacaoDisciplinasPage() {
     setError("");
 
     try {
-      /*
-       * Verifica se a associação já existe.
-       */
-      const { data: existente, error: checkError } =
-        await supabase
-          .from("turma_disciplinas")
-          .select("turma_id,disciplina_id")
-          .eq(
-            "disciplina_id",
-            selectedDisciplina.id
-          )
-          .eq("turma_id", selectedTurmaId)
-          .maybeSingle();
+      // 1. Diagnóstico da autenticação
+      const {
+        data: authData,
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      console.log(
+        "USUÁRIO AUTENTICADO:",
+        authData.user?.id
+      );
+
+      console.log(
+        "ERRO AUTH:",
+        authError
+      );
+
+      if (authError || !authData.user) {
+        throw new Error(
+          "Sessão não autenticada. Faça login novamente."
+        );
+      }
+
+      // 2. Verifica se a associação já existe
+      const {
+        data: existente,
+        error: checkError,
+      } = await supabase
+        .from("turma_disciplinas")
+        .select("turma_id,disciplina_id")
+        .eq(
+          "disciplina_id",
+          selectedDisciplina.id
+        )
+        .eq("turma_id", selectedTurmaId)
+        .maybeSingle();
 
       if (checkError) {
+        console.error(
+          "Erro no SELECT check:",
+          checkError
+        );
+
         throw checkError;
       }
 
@@ -278,23 +290,54 @@ export function CoordenacaoDisciplinasPage() {
         );
       }
 
-      const { error: insertError } =
-        await supabase
-          .from("turma_disciplinas")
-          .insert({
-            disciplina_id:
-              selectedDisciplina.id,
-            turma_id: selectedTurmaId,
-          });
+      // 3. Executa o INSERT
+      const {
+        error: insertError,
+        status,
+        statusText,
+        data,
+      } = await supabase
+        .from("turma_disciplinas")
+        .insert({
+          disciplina_id: selectedDisciplina.id,
+          turma_id: selectedTurmaId,
+        })
+        .select();
 
       if (insertError) {
-        throw insertError;
+        console.error(
+          "Detalhes completos do erro Supabase:",
+          {
+            message: insertError.message,
+            details: insertError.details,
+            hint: insertError.hint,
+            code: insertError.code,
+            status,
+            statusText,
+          }
+        );
+
+        throw new Error(
+          `Erro 403/Supabase [Code: ${insertError.code || status}]: ${insertError.message} | Detalhes: ${insertError.details || "Nenhum"} | Dica: ${insertError.hint || "Nenhuma"}`
+        );
       }
+
+      console.log(
+        "Vínculo realizado com sucesso:",
+        data
+      );
 
       setModalAtribuirOpen(false);
       setSelectedDisciplina(null);
       setSelectedTurmaId("");
-    } catch (err) {
+
+      await loadData();
+    } catch (err: any) {
+      console.error(
+        "Erro ao vincular disciplina:",
+        err
+      );
+
       setError(
         err instanceof Error
           ? err.message
@@ -305,9 +348,6 @@ export function CoordenacaoDisciplinasPage() {
     }
   }
 
-  /*
-   * Pesquisa
-   */
   const filtered = useMemo(() => {
     const searchTerm =
       search.trim().toLowerCase();
@@ -329,9 +369,6 @@ export function CoordenacaoDisciplinasPage() {
     });
   }, [disciplinas, search]);
 
-  /*
-   * Abre modal de nova disciplina
-   */
   function openDisciplinaModal() {
     setNome("");
     setCargaHoraria("");
@@ -340,9 +377,6 @@ export function CoordenacaoDisciplinasPage() {
     setModalDisciplinaOpen(true);
   }
 
-  /*
-   * Abre modal de atribuição
-   */
   function openAtribuirModal(
     disciplina: DisciplinaComMatriz
   ) {
@@ -468,10 +502,7 @@ export function CoordenacaoDisciplinasPage() {
         </CardContent>
       </Card>
 
-      {/* =====================================================
-          MODAL — NOVA DISCIPLINA
-      ===================================================== */}
-
+      {/* MODAL — NOVA DISCIPLINA */}
       <Modal
         open={modalDisciplinaOpen}
         onClose={() => {
@@ -568,10 +599,7 @@ export function CoordenacaoDisciplinasPage() {
         </form>
       </Modal>
 
-      {/* =====================================================
-          MODAL — ATRIBUIR DISCIPLINA À TURMA
-      ===================================================== */}
-
+      {/* MODAL — ATRIBUIR DISCIPLINA À TURMA */}
       <Modal
         open={modalAtribuirOpen}
         onClose={() => {

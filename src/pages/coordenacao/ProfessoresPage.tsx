@@ -186,9 +186,8 @@ export function CoordenacaoProfessoresPage() {
         { data: turmasData, error: turmasError },
         { data: tp, error: tpError },
         { data: legacyProfessores, error: legacyProfessoresError },
-        { data: usuariosData, error: usuariosError },
-      ] =
-        await Promise.all([
+        usuariosResult,
+      ] = await Promise.all([
           supabase
             .from("turmas")
             .select("id, curso, ano"),
@@ -203,6 +202,25 @@ export function CoordenacaoProfessoresPage() {
             .select("id, curso")
             .eq("tipo_usuario", "professor"),
         ]);
+
+      let usuariosData = usuariosResult.data;
+      let usuariosError = usuariosResult.error;
+
+      if (
+        usuariosError?.message.includes("usuarios.curso") ||
+        usuariosError?.message.includes("column")
+      ) {
+        const fallback = await supabase
+          .from("usuarios")
+          .select("id")
+          .eq("tipo_usuario", "professor");
+
+        usuariosData = fallback.data?.map((usuario) => ({
+          id: usuario.id,
+          curso: null,
+        })) ?? null;
+        usuariosError = fallback.error;
+      }
 
       if (turmasError) {
         console.warn(
